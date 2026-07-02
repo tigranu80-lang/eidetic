@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="en" class="scroll-smooth">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Eidetic — Perfect memory for your meetings. Local. Private.</title>
+<meta name="description" content="A privacy-first macOS app that records, transcribes and summarizes your meetings — locally, on your Mac. Be present in the conversation. Eidetic remembers." />
+
+<!-- Fonts: Inter (native, calm) + Instrument Serif (intellectual accent) -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet">
+
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        ocean:   { DEFAULT:'#2B7A9B', hover:'#236A87', tint:'#E8F4F8', deep:'#1B5066' },
+        ink:     { DEFAULT:'#1B2D3E', soft:'#5A6B7A', muted:'#8899A6' },
+        surface: '#F8FAFB',
+        line:    '#E4EAEF',
+        rec:     '#EF4444',
+      },
+      fontFamily: {
+        sans:  ['Inter','-apple-system','BlinkMacSystemFont','system-ui','sans-serif'],
+        serif: ['"Instrument Serif"','Georgia','serif'],
+      },
+      borderRadius: { sm:'8px', md:'10px', lg:'12px', xl:'16px', '2xl':'22px' },
+      boxShadow: {
+        card:   '0 1px 3px rgba(27,45,62,.05), 0 8px 24px rgba(27,45,62,.05)',
+        soft:   '0 1px 2px rgba(27,45,62,.04)',
+        lift:   '0 10px 40px rgba(27,45,62,.10), 0 2px 8px rgba(27,45,62,.05)',
+        glow:   '0 0 0 1px rgba(43,122,155,.12), 0 18px 60px rgba(43,122,155,.18)',
+      },
+    }
+  }
+}
+</script>
+
+<style>
+  :root { color-scheme: light; }
+  body { -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+
+  /* Quiet ocean dawn background — barely-there, never gaudy */
+  .dawn {
+    background:
+      radial-gradient(60% 50% at 50% -8%, rgba(43,122,155,.10), transparent 70%),
+      radial-gradient(40% 40% at 88% 8%, rgba(43,122,155,.06), transparent 70%),
+      linear-gradient(180deg, #ffffff 0%, #F8FAFB 100%);
+  }
+  .grain::after {
+    content:''; position:absolute; inset:0; pointer-events:none; opacity:.025; mix-blend-mode:multiply;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  }
+
+  /* GooeyText morph (ported from the reference component) */
+  .gooey-wrap { position:relative; display:inline-block; min-width:5ch; }
+  .gooey-wrap .g-text { position:absolute; inset:0; display:flex; align-items:center; justify-content:flex-start; white-space:nowrap; }
+  .gooey-stage { filter:url(#eidetic-threshold); display:inline-flex; }
+
+  /* ContainerScroll 3D card */
+  .scroll-perspective { perspective:1200px; }
+
+  /* fade/slide-in on scroll */
+  .reveal { opacity:0; transform:translateY(22px); transition:opacity .7s cubic-bezier(.2,.7,.2,1), transform .7s cubic-bezier(.2,.7,.2,1); }
+  .reveal.in { opacity:1; transform:none; }
+
+  .rec-dot { box-shadow:0 0 0 0 rgba(239,68,68,.5); animation:recpulse 1.8s cubic-bezier(.4,0,.6,1) infinite; }
+  @keyframes recpulse { 0%{box-shadow:0 0 0 0 rgba(239,68,68,.45)} 70%{box-shadow:0 0 0 9px rgba(239,68,68,0)} 100%{box-shadow:0 0 0 0 rgba(239,68,68,0)} }
+
+  .underline-link { background-image:linear-gradient(currentColor,currentColor); background-size:0% 1px; background-repeat:no-repeat; background-position:0 100%; transition:background-size .3s ease; }
+  .underline-link:hover { background-size:100% 1px; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .reveal { opacity:1 !important; transform:none !important; transition:none; }
+    .rec-dot { animation:none; }
+    html { scroll-behavior:auto; }
+  }
+</style>
+</head>
+
+<body class="font-sans text-ink bg-white antialiased selection:bg-ocean/15">
+
+<!-- SVG filter for gooey morph -->
+<svg class="absolute h-0 w-0" aria-hidden="true"><defs>
+  <filter id="eidetic-threshold"><feColorMatrix in="SourceGraphic" type="matrix"
+    values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 255 -140"/></filter>
+</defs></svg>
+
+<!-- ============ NAV ============ -->
+<header class="fixed inset-x-0 top-0 z-50 px-4 sm:px-6">
+  <nav class="mx-auto mt-4 flex max-w-6xl items-center justify-between rounded-2xl border border-line/80 bg-white/80 px-4 py-2.5 shadow-soft backdrop-blur-xl">
+    <a href="#top" class="flex items-center gap-2.5 font-semibold tracking-tight text-ink">
+      <span class="grid h-7 w-7 place-items-center rounded-lg bg-ocean text-white">
+        <svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2a10 10 0 0 1 0 20"/><path d="M12 6a6 6 0 0 1 0 12"/></svg>
+      </span>
+      <span class="text-[17px]">Eidetic</span>
+    </a>
+    <div class="hidden items-center gap-7 text-sm text-ink-soft md:flex">
+      <a href="#how" class="underline-link hover:text-ink transition-colors">How it works</a>
+      <a href="#privacy" class="underline-link hover:text-ink transition-colors">Privacy</a>
+      <a href="#pricing" class="underline-link hover:text-ink transition-colors">Pricing</a>
+    </div>
+    <a href="#download" class="group inline-flex cursor-pointer items-center gap-2 rounded-xl bg-ink px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-ocean">
+      <svg viewBox="0 0 24 24" class="h-4 w-4" fill="currentColor"><path d="M16.5 3c.1 1.2-.4 2.3-1.1 3.1-.8.9-2 1.6-3.1 1.5-.1-1.1.4-2.3 1.1-3 .8-.9 2.1-1.5 3.1-1.6Zm3.4 14.6c-.5 1.2-.8 1.7-1.5 2.8-1 1.5-2.3 3.3-4 3.3-1.5 0-1.9-1-4-1-2 0-2.5 1-4 1-1.6 0-2.9-1.7-3.9-3.1-2.7-3.9-3-8.5-1.3-10.9 1.2-1.7 3-2.7 4.8-2.7 1.8 0 2.9 1 4.4 1 1.4 0 2.3-1 4.4-1 1.5 0 3.2.8 4.4 2.3-3.9 2.1-3.3 7.6.2 8.3Z"/></svg>
+      Download for Mac
+    </a>
+  </nav>
+</header>
+
+<!-- ============ HERO ============ -->
+<section id="top" class="dawn grain relative overflow-hidden pt-36 pb-10 sm:pt-44">
+  <div class="mx-auto max-w-4xl px-6 text-center">
+    <a href="#privacy" class="reveal inline-flex items-center gap-2 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[13px] text-ink-soft shadow-soft backdrop-blur transition-colors hover:text-ink">
+      <span class="h-1.5 w-1.5 rounded-full bg-ocean"></span>
+      Local-first &middot; Audio never leaves your Mac
+    </a>
+
+    <h1 class="reveal mt-7 text-[clamp(2.5rem,6vw,4.6rem)] font-semibold leading-[1.04] tracking-[-0.03em] text-ink">
+      Be present in the room.
+      <br class="hidden sm:block" />
+      Eidetic remembers
+      <span class="relative inline-block align-baseline">
+        <span class="gooey-wrap font-serif italic text-ocean" style="min-width:7.5ch;">
+          <span class="gooey-stage">
+            <span id="g1" class="g-text"></span>
+            <span id="g2" class="g-text"></span>
+          </span>
+          <!-- spacer keeps layout width; hidden -->
+          <span class="invisible font-serif italic">action items</span>
+        </span>
+      </span>
+    </h1>
+
+    <p class="reveal mx-auto mt-6 max-w-xl text-lg leading-relaxed text-ink-soft">
+      A quiet macOS app that records, transcribes and summarizes your meetings —
+      on your device, privately. Stop taking notes. Start listening.
+    </p>
+
+    <div class="reveal mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
+      <a href="#download" class="group inline-flex w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-ocean px-6 py-3.5 text-[15px] font-medium text-white shadow-glow transition-all hover:bg-ocean-hover sm:w-auto">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor"><path d="M16.5 3c.1 1.2-.4 2.3-1.1 3.1-.8.9-2 1.6-3.1 1.5-.1-1.1.4-2.3 1.1-3 .8-.9 2.1-1.5 3.1-1.6Zm3.4 14.6c-.5 1.2-.8 1.7-1.5 2.8-1 1.5-2.3 3.3-4 3.3-1.5 0-1.9-1-4-1-2 0-2.5 1-4 1-1.6 0-2.9-1.7-3.9-3.1-2.7-3.9-3-8.5-1.3-10.9 1.2-1.7 3-2.7 4.8-2.7 1.8 0 2.9 1 4.4 1 1.4 0 2.3-1 4.4-1 1.5 0 3.2.8 4.4 2.3-3.9 2.1-3.3 7.6.2 8.3Z"/></svg>
+        Download for Mac
+      </a>
+      <span class="text-sm text-ink-muted">Free for your first 6 meetings &middot; macOS 13+ &middot; Apple Silicon</span>
+    </div>
+
+    <div class="reveal mt-10 flex items-center justify-center gap-x-7 gap-y-2 text-[13px] text-ink-muted flex-wrap">
+      <span class="inline-flex items-center gap-1.5"><svg viewBox="0 0 24 24" class="h-4 w-4 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> No meeting bot</span>
+      <span class="inline-flex items-center gap-1.5"><svg viewBox="0 0 24 24" class="h-4 w-4 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Works offline</span>
+      <span class="inline-flex items-center gap-1.5"><svg viewBox="0 0 24 24" class="h-4 w-4 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> AES-256 encrypted</span>
+      <span class="inline-flex items-center gap-1.5"><svg viewBox="0 0 24 24" class="h-4 w-4 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Lifetime option</span>
+    </div>
+  </div>
+
+  <!-- ===== ContainerScroll: app preview that flattens on scroll ===== -->
+  <div id="scrollContainer" class="scroll-perspective relative mx-auto mt-4 flex max-w-6xl items-center justify-center px-4 sm:px-6" style="height:clamp(38rem,62vw,52rem);">
+    <div id="scrollCard" class="w-full max-w-5xl rounded-[28px] border border-line bg-white p-2 shadow-lift will-change-transform sm:p-3" style="transform-style:preserve-3d;">
+      <!-- App window mockup (light Ocean UI) -->
+      <div class="overflow-hidden rounded-[20px] border border-line bg-surface">
+        <!-- titlebar -->
+        <div class="flex items-center gap-2 border-b border-line bg-white/70 px-4 py-2.5">
+          <span class="h-3 w-3 rounded-full bg-[#ff5f57]"></span>
+          <span class="h-3 w-3 rounded-full bg-[#febc2e]"></span>
+          <span class="h-3 w-3 rounded-full bg-[#28c840]"></span>
+          <span class="ml-3 text-xs font-medium text-ink-muted">Eidetic</span>
+          <span class="ml-auto inline-flex items-center gap-1.5 rounded-full bg-rec/5 px-2.5 py-1 text-[11px] font-medium text-rec">
+            <span class="rec-dot h-2 w-2 rounded-full bg-rec"></span> Recording &middot; 12:48
+          </span>
+        </div>
+        <div class="grid grid-cols-12">
+          <!-- sidebar -->
+          <aside class="col-span-4 hidden border-r border-line bg-[#FCFCFD] p-3 sm:block md:col-span-3">
+            <div class="px-2 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-ink-muted">Today</div>
+            <div class="space-y-1">
+              <div class="rounded-lg bg-ocean-tint px-3 py-2.5">
+                <div class="text-[13px] font-medium text-ink">Q3 Roadmap sync</div>
+                <div class="text-[11px] text-ink-muted">Now &middot; recording</div>
+              </div>
+              <div class="rounded-lg px-3 py-2.5 hover:bg-white">
+                <div class="text-[13px] font-medium text-ink-soft">Design review</div>
+                <div class="text-[11px] text-ink-muted">10:00 &middot; 34 min</div>
+              </div>
+              <div class="rounded-lg px-3 py-2.5 hover:bg-white">
+                <div class="text-[13px] font-medium text-ink-soft">1:1 with Sam</div>
+                <div class="text-[11px] text-ink-muted">Yesterday &middot; 22 min</div>
+              </div>
+            </div>
+          </aside>
+          <!-- main -->
+          <main class="col-span-12 p-4 sm:col-span-8 sm:p-5 md:col-span-9">
+            <div class="mb-4 flex items-center gap-3">
+              <svg viewBox="0 0 200 40" class="h-7 w-28 text-ocean" preserveAspectRatio="none">
+                <g fill="currentColor" opacity="0.85">
+                  <rect x="2"  y="14" width="3" height="12" rx="1.5"/><rect x="9"  y="8"  width="3" height="24" rx="1.5"/><rect x="16" y="17" width="3" height="6"  rx="1.5"/><rect x="23" y="4"  width="3" height="32" rx="1.5"/><rect x="30" y="12" width="3" height="16" rx="1.5"/><rect x="37" y="16" width="3" height="8"  rx="1.5"/><rect x="44" y="6"  width="3" height="28" rx="1.5"/><rect x="51" y="13" width="3" height="14" rx="1.5"/><rect x="58" y="18" width="3" height="4"  rx="1.5"/><rect x="65" y="10" width="3" height="20" rx="1.5"/><rect x="72" y="15" width="3" height="10" rx="1.5"/><rect x="79" y="7"  width="3" height="26" rx="1.5"/><rect x="86" y="14" width="3" height="12" rx="1.5"/><rect x="93" y="17" width="3" height="6"  rx="1.5"/>
+                </g>
+              </svg>
+              <span class="text-xs text-ink-muted">Live transcript</span>
+            </div>
+            <div class="space-y-3 text-[13px] leading-relaxed">
+              <p><span class="font-semibold text-ocean">Speaker A</span> &nbsp;<span class="text-ink-soft">Let's lock the launch date — I think we ship the week of the 14th.</span></p>
+              <p><span class="font-semibold text-ink">Speaker B</span> &nbsp;<span class="text-ink-soft">Works for me. I'll own the changelog and the release notes.</span></p>
+              <p class="text-ink-muted"><span class="font-semibold text-ink-soft">Speaker A</span> &nbsp;Can we get pricing copy reviewed before then?<span class="ml-0.5 inline-block h-3.5 w-[2px] translate-y-0.5 bg-ocean align-middle" style="animation:recpulse 1.4s infinite"></span></p>
+            </div>
+            <div class="mt-5 rounded-xl border border-line bg-white p-4 shadow-soft">
+              <div class="mb-2 flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-ocean">
+                <svg viewBox="0 0 24 24" class="h-3.5 w-3.5" fill="none" stroke="currentColor" stroke-width="2"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                Action items
+              </div>
+              <ul class="space-y-1.5 text-[13px] text-ink-soft">
+                <li class="flex gap-2"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ocean"></span> <span><b class="text-ink">Speaker B</b> — draft changelog &amp; release notes &middot; <span class="text-ink-muted">by Fri</span></span></li>
+                <li class="flex gap-2"><span class="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ocean"></span> <span><b class="text-ink">Speaker A</b> — review pricing copy &middot; <span class="text-ink-muted">before launch</span></span></li>
+              </ul>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ HOW IT WORKS / THREE MODES ============ -->
+<section id="how" class="relative mx-auto max-w-6xl px-6 py-20 sm:py-28">
+  <div class="reveal mx-auto max-w-2xl text-center">
+    <p class="text-sm font-medium uppercase tracking-wider text-ocean">Your meetings, your choice</p>
+    <h2 class="mt-3 text-[clamp(1.9rem,3.6vw,2.8rem)] font-semibold leading-tight tracking-[-0.02em] text-ink">
+      Two ways to remember. <span class="font-serif italic text-ink-soft">Both yours.</span>
+    </h2>
+    <p class="mx-auto mt-4 max-w-lg text-ink-soft">Run everything locally for absolute privacy, or use the cloud for the highest quality. Switch any time.</p>
+  </div>
+
+  <div class="mt-14 grid gap-5 md:grid-cols-3">
+    <!-- Local (privacy hero) -->
+    <article class="group relative cursor-default overflow-hidden rounded-2xl border-2 border-ocean/30 bg-white p-6 shadow-card transition-all hover:shadow-lift">
+      <span class="absolute right-4 top-4 rounded-full bg-ocean px-2.5 py-1 text-[11px] font-semibold text-white">Privacy hero</span>
+      <div class="mb-5 grid h-11 w-11 place-items-center rounded-xl bg-ocean-tint text-ocean">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/></svg>
+      </div>
+      <h3 class="text-lg font-semibold text-ink">Local</h3>
+      <p class="mt-2 text-sm leading-relaxed text-ink-soft">Whisper transcription and an on-device LLM. Your audio never touches the internet. Works on a plane.</p>
+      <ul class="mt-4 space-y-2 text-[13px] text-ink-soft">
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> 100% offline</li>
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Nothing leaves your Mac</li>
+      </ul>
+    </article>
+    <!-- Cloud -->
+    <article class="group cursor-default rounded-2xl border border-line bg-white p-6 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift">
+      <div class="mb-5 grid h-11 w-11 place-items-center rounded-xl bg-ocean-tint text-ocean">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.5 19a4.5 4.5 0 0 0 .5-9 6 6 0 0 0-11.6-1.5A4 4 0 1 0 6 19Z"/></svg>
+      </div>
+      <h3 class="text-lg font-semibold text-ink">Cloud</h3>
+      <p class="mt-2 text-sm leading-relaxed text-ink-soft">Highest-quality transcription and summaries, fully managed. Minimal load on your Mac. <span class="font-medium text-ocean">Coming soon.</span></p>
+      <ul class="mt-4 space-y-2 text-[13px] text-ink-soft">
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Best recognition quality</li>
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> No API key to manage</li>
+      </ul>
+    </article>
+    <!-- Live transcript -->
+    <article class="group cursor-default rounded-2xl border border-line bg-white p-6 shadow-card transition-all hover:-translate-y-0.5 hover:shadow-lift">
+      <div class="mb-5 grid h-11 w-11 place-items-center rounded-xl bg-ocean-tint text-ocean">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v4M12 18v4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M2 12h4M18 12h4M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8"/></svg>
+      </div>
+      <h3 class="text-lg font-semibold text-ink">Live transcript</h3>
+      <p class="mt-2 text-sm leading-relaxed text-ink-soft">Words appear as the meeting happens. Glance once, then put it out of your mind — it's already captured.</p>
+      <ul class="mt-4 space-y-2 text-[13px] text-ink-soft">
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Near real-time</li>
+        <li class="flex gap-2"><svg viewBox="0 0 24 24" class="mt-0.5 h-4 w-4 shrink-0 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 6 9 17l-5-5"/></svg> Speaker labels</li>
+      </ul>
+    </article>
+  </div>
+</section>
+
+<!-- ============ PRIVACY PILLAR ============ -->
+<section id="privacy" class="relative overflow-hidden bg-surface py-20 sm:py-28">
+  <div class="mx-auto grid max-w-6xl items-center gap-12 px-6 lg:grid-cols-2">
+    <div class="reveal">
+      <p class="text-sm font-medium uppercase tracking-wider text-ocean">Privacy, not a feature — the foundation</p>
+      <h2 class="mt-3 text-[clamp(1.9rem,3.6vw,2.8rem)] font-semibold leading-tight tracking-[-0.02em] text-ink">
+        Your conversations stay <span class="font-serif italic text-ocean">yours</span>.
+      </h2>
+      <p class="mt-4 max-w-md text-ink-soft">Eidetic isn't a bot that joins your call. It listens quietly from your menu bar — and in Local mode, your audio never leaves the machine it was spoken on.</p>
+      <div class="mt-8 space-y-4">
+        <div class="flex gap-4">
+          <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-ocean shadow-soft"><svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></div>
+          <div><h4 class="font-medium text-ink">AES-256-GCM encryption</h4><p class="text-sm text-ink-soft">Every recording is encrypted on disk with a per-install key.</p></div>
+        </div>
+        <div class="flex gap-4">
+          <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-ocean shadow-soft"><svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2 13 10"/><path d="m15 5 4 4"/><circle cx="8" cy="15" r="6"/></svg></div>
+          <div><h4 class="font-medium text-ink">Keys in macOS Keychain</h4><p class="text-sm text-ink-soft">Credentials live in the Keychain — never in config files or localStorage.</p></div>
+        </div>
+        <div class="flex gap-4">
+          <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-ocean shadow-soft"><svg viewBox="0 0 24 24" class="h-5 w-5" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></div>
+          <div><h4 class="font-medium text-ink">No telemetry, no bot</h4><p class="text-sm text-ink-soft">Zero analytics or tracking. No one on the call knows you're recording.</p></div>
+        </div>
+      </div>
+    </div>
+    <!-- calm visual: a single red dot in a quiet room -->
+    <div class="reveal relative">
+      <div class="relative aspect-square overflow-hidden rounded-[28px] border border-line bg-white shadow-card grain">
+        <div class="absolute inset-0" style="background:radial-gradient(70% 60% at 50% 40%, rgba(43,122,155,.07), transparent 70%)"></div>
+        <div class="absolute inset-0 grid place-items-center">
+          <div class="text-center">
+            <div class="mx-auto grid h-20 w-20 place-items-center rounded-full bg-rec/5">
+              <span class="rec-dot h-4 w-4 rounded-full bg-rec"></span>
+            </div>
+            <p class="mt-5 font-serif text-xl italic text-ink">"Recording."</p>
+            <p class="mt-1 text-sm text-ink-muted">One quiet light. Nothing else moves.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ NATIVE TO MAC ============ -->
+<section class="mx-auto max-w-6xl px-6 py-20 sm:py-24">
+  <div class="reveal rounded-[28px] border border-line bg-gradient-to-b from-white to-surface p-8 sm:p-12">
+    <div class="grid items-center gap-10 md:grid-cols-2">
+      <div>
+        <p class="text-sm font-medium uppercase tracking-wider text-ocean">Native to macOS</p>
+        <h2 class="mt-3 text-[clamp(1.7rem,3vw,2.4rem)] font-semibold leading-tight tracking-[-0.02em] text-ink">Not an app you open. A background that just works.</h2>
+        <p class="mt-4 max-w-md text-ink-soft">Lives in your menu bar. Detects meetings automatically. Start and stop with a single global shortcut — then forget it's there.</p>
+      </div>
+      <div class="flex flex-col gap-3">
+        <div class="flex items-center justify-between rounded-xl border border-line bg-white px-4 py-3.5 shadow-soft">
+          <span class="flex items-center gap-3 text-sm text-ink"><svg viewBox="0 0 24 24" class="h-5 w-5 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M2 9h20"/></svg> Lives in the menu bar</span>
+          <span class="text-xs text-ink-muted">always on</span>
+        </div>
+        <div class="flex items-center justify-between rounded-xl border border-line bg-white px-4 py-3.5 shadow-soft">
+          <span class="flex items-center gap-3 text-sm text-ink"><svg viewBox="0 0 24 24" class="h-5 w-5 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg> Auto-detects meetings</span>
+          <span class="text-xs text-ink-muted">no setup</span>
+        </div>
+        <div class="flex items-center justify-between rounded-xl border border-line bg-white px-4 py-3.5 shadow-soft">
+          <span class="flex items-center gap-3 text-sm text-ink"><svg viewBox="0 0 24 24" class="h-5 w-5 text-ocean" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 5 5L20 7"/></svg> Start / stop instantly</span>
+          <kbd class="rounded-md border border-line bg-surface px-2 py-1 font-mono text-xs text-ink-soft">⌘ ⇧ R</kbd>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ PRICING ============ -->
+<section id="pricing" class="mx-auto max-w-6xl px-6 py-20 sm:py-28">
+  <div class="reveal mx-auto max-w-2xl text-center">
+    <p class="text-sm font-medium uppercase tracking-wider text-ocean">Pricing</p>
+    <h2 class="mt-3 text-[clamp(1.9rem,3.6vw,2.8rem)] font-semibold leading-tight tracking-[-0.02em] text-ink">Your meetings, your Mac, <span class="font-serif italic text-ocean">your choice</span>.</h2>
+    <p class="mx-auto mt-4 max-w-lg text-ink-soft">The only meeting app with a lifetime purchase option. Start free — 6 full meetings, no time limit.</p>
+  </div>
+
+  <div class="mt-14 grid gap-5 md:grid-cols-3">
+    <!-- Free -->
+    <div class="flex flex-col rounded-2xl border border-line bg-white p-6 shadow-card">
+      <h3 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Free</h3>
+      <div class="mt-3 text-3xl font-semibold tracking-tight text-ink">€0</div>
+      <p class="mt-2 text-sm text-ink-soft">6 full meetings to try it — 5 private, 1 in cloud quality. No card needed.</p>
+      <a href="#download" class="mt-6 inline-flex cursor-pointer items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-ocean hover:text-ocean">Download</a>
+    </div>
+    <!-- Eidetic Private (recommended) -->
+    <div class="relative flex flex-col rounded-2xl border-2 border-ocean bg-white p-6 shadow-glow">
+      <span class="absolute -top-3 left-1/2 -translate-x-1/2 rounded-full bg-ocean px-3 py-1 text-[11px] font-semibold text-white">Recommended</span>
+      <h3 class="text-sm font-semibold uppercase tracking-wide text-ocean">Eidetic Private</h3>
+      <div class="mt-3 text-3xl font-semibold tracking-tight text-ink">€49<span class="text-base font-normal text-ink-muted"> once</span></div>
+      <p class="mt-2 text-sm text-ink-soft">Unlimited meetings, 100% offline, forever. One-time purchase — no subscription.</p>
+      <a href="#download" class="mt-6 inline-flex cursor-pointer items-center justify-center rounded-xl bg-ocean px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-ocean-hover">Buy lifetime</a>
+    </div>
+    <!-- Eidetic Cloud (coming soon) -->
+    <div class="flex flex-col rounded-2xl border border-line bg-white p-6 shadow-card">
+      <h3 class="text-sm font-semibold uppercase tracking-wide text-ink-muted">Eidetic Cloud <span class="text-ocean">· coming soon</span></h3>
+      <div class="mt-3 text-3xl font-semibold tracking-tight text-ink">€15<span class="text-base font-normal text-ink-muted">/mo</span></div>
+      <p class="mt-2 text-sm text-ink-soft">Everything in Private, plus cloud transcription &amp; summaries for mixed-language calls.</p>
+      <a href="mailto:hello@esperastudio.com?subject=Notify%20me%20about%20Eidetic%20Cloud" class="mt-6 inline-flex cursor-pointer items-center justify-center rounded-xl border border-line px-4 py-2.5 text-sm font-medium text-ink transition-colors hover:border-ocean hover:text-ocean">Notify me</a>
+    </div>
+  </div>
+  <p class="mt-6 text-center text-xs text-ink-muted">All recordings stay on your Mac forever, on every tier. No data hostage.</p>
+</section>
+
+<!-- ============ FINAL CTA ============ -->
+<section id="download" class="relative overflow-hidden">
+  <div class="dawn grain mx-auto max-w-5xl rounded-[32px] border border-line px-6 py-16 text-center shadow-card sm:my-10 sm:py-20">
+    <h2 class="reveal mx-auto max-w-2xl text-[clamp(2rem,4vw,3rem)] font-semibold leading-[1.08] tracking-[-0.02em] text-ink">
+      Be in the conversation.
+      <span class="font-serif italic text-ocean">Eidetic will remember.</span>
+    </h2>
+    <p class="reveal mx-auto mt-5 max-w-md text-ink-soft">Download free, record six meetings, and feel what it's like to stop taking notes.</p>
+    <div class="reveal mt-9">
+      <a href="#" class="group inline-flex cursor-pointer items-center justify-center gap-2.5 rounded-xl bg-ocean px-7 py-4 text-[15px] font-medium text-white shadow-glow transition-all hover:bg-ocean-hover">
+        <svg viewBox="0 0 24 24" class="h-5 w-5" fill="currentColor"><path d="M16.5 3c.1 1.2-.4 2.3-1.1 3.1-.8.9-2 1.6-3.1 1.5-.1-1.1.4-2.3 1.1-3 .8-.9 2.1-1.5 3.1-1.6Zm3.4 14.6c-.5 1.2-.8 1.7-1.5 2.8-1 1.5-2.3 3.3-4 3.3-1.5 0-1.9-1-4-1-2 0-2.5 1-4 1-1.6 0-2.9-1.7-3.9-3.1-2.7-3.9-3-8.5-1.3-10.9 1.2-1.7 3-2.7 4.8-2.7 1.8 0 2.9 1 4.4 1 1.4 0 2.3-1 4.4-1 1.5 0 3.2.8 4.4 2.3-3.9 2.1-3.3 7.6.2 8.3Z"/></svg>
+        Download for Mac
+      </a>
+      <p class="mt-4 text-sm text-ink-muted">Free for your first 6 meetings &middot; macOS 13+ &middot; Apple Silicon</p>
+    </div>
+  </div>
+</section>
+
+<!-- ============ FOOTER ============ -->
+<footer class="border-t border-line">
+  <div class="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 px-6 py-10 sm:flex-row">
+    <div class="flex items-center gap-2.5 font-semibold text-ink">
+      <span class="grid h-7 w-7 place-items-center rounded-lg bg-ocean text-white"><svg viewBox="0 0 24 24" class="h-4 w-4" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2a10 10 0 0 1 0 20"/><path d="M12 6a6 6 0 0 1 0 12"/></svg></span>
+      Eidetic
+    </div>
+    <p class="text-sm text-ink-muted">Perfect memory for your meetings. Local. Private.</p>
+    <div class="flex gap-6 text-sm text-ink-soft">
+      <a href="#privacy" class="underline-link hover:text-ink">Privacy</a>
+      <a href="#pricing" class="underline-link hover:text-ink">Pricing</a>
+      <a href="mailto:hello@esperastudio.com" class="underline-link hover:text-ink">Support</a>
+      <a href="impressum.html" class="underline-link hover:text-ink">Imprint</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+/* ---------- GooeyText morph (ported from your reference) ---------- */
+(function(){
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const texts = ["meetings", "decisions", "action items", "every word"];
+  const t1 = document.getElementById('g1');
+  const t2 = document.getElementById('g2');
+  if(!t1 || !t2) return;
+  const morphTime = 1, cooldownTime = 0.35;
+  let textIndex = texts.length - 1, time = performance.now()/1000, morph = 0, cooldown = cooldownTime;
+  t1.textContent = texts[textIndex % texts.length];
+  t2.textContent = texts[(textIndex+1) % texts.length];
+
+  if(reduce){ t1.style.opacity='100%'; t1.textContent = texts[0]; t2.style.opacity='0%'; return; }
+
+  function setMorph(f){
+    t2.style.filter = `blur(${Math.min(8/f - 8, 100)}px)`;
+    t2.style.opacity = `${Math.pow(f,0.4)*100}%`;
+    const g = 1 - f;
+    t1.style.filter = `blur(${Math.min(8/g - 8, 100)}px)`;
+    t1.style.opacity = `${Math.pow(g,0.4)*100}%`;
+  }
+  function doCooldown(){ morph = 0; t2.style.filter=''; t2.style.opacity='100%'; t1.style.filter=''; t1.style.opacity='0%'; }
+  function doMorph(){ morph -= cooldown; cooldown = 0; let f = morph/morphTime; if(f>1){cooldown=cooldownTime; f=1;} setMorph(f); }
+  function animate(){
+    requestAnimationFrame(animate);
+    const now = performance.now()/1000;
+    const inc = cooldown > 0;
+    const dt = now - time; time = now;
+    cooldown -= dt;
+    if(cooldown <= 0){
+      if(inc){ textIndex = (textIndex+1)%texts.length; t1.textContent = texts[textIndex%texts.length]; t2.textContent = texts[(textIndex+1)%texts.length]; }
+      doMorph();
+    } else { doCooldown(); }
+  }
+  requestAnimationFrame(animate);
+})();
+
+/* ---------- ContainerScroll: rotateX + scale driven by scroll ---------- */
+(function(){
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const container = document.getElementById('scrollContainer');
+  const card = document.getElementById('scrollCard');
+  if(!container || !card) return;
+  if(reduce){ card.style.transform='none'; return; }
+  const isMobile = () => window.innerWidth <= 768;
+  let ticking = false;
+  function update(){
+    const rect = container.getBoundingClientRect();
+    const vh = window.innerHeight;
+    // progress 0 (container entering) -> 1 (container scrolled through)
+    let p = (vh - rect.top) / (vh + rect.height);
+    p = Math.max(0, Math.min(1, p));
+    const rotate = 20 * (1 - p);                 // 20deg -> 0
+    const scale  = isMobile() ? (0.8 + 0.1*p) : (1.05 - 0.05*p);
+    const ty     = -40 * p;
+    card.style.transform = `translateY(${ty}px) rotateX(${rotate}deg) scale(${scale})`;
+    ticking = false;
+  }
+  function onScroll(){ if(!ticking){ requestAnimationFrame(update); ticking = true; } }
+  window.addEventListener('scroll', onScroll, {passive:true});
+  window.addEventListener('resize', onScroll);
+  update();
+})();
+
+/* ---------- Reveal on scroll ---------- */
+(function(){
+  const els = document.querySelectorAll('.reveal');
+  if(!('IntersectionObserver' in window)){ els.forEach(e=>e.classList.add('in')); return; }
+  const io = new IntersectionObserver((entries)=>{
+    entries.forEach(e=>{ if(e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} });
+  }, {threshold:0.12});
+  els.forEach((e,i)=>{ e.style.transitionDelay = `${Math.min(i*40,200)}ms`; io.observe(e); });
+})();
+</script>
+</body>
+</html>
